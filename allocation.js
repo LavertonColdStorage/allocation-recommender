@@ -1000,28 +1000,36 @@
       u.itemCodes = codes; u.dayList = days;
       u.issues = [];
       if (codes.length > 1) u.issues.push('MIXED ITEMS (' + codes.join(', ') + ')');
-      if (days.length > 2) u.issues.push('MORE THAN TWO DATES');
+      if (days.length > 2) u.issues.push('MORE THAN TWO DATES (' + days.map(function (d) { return d + ' x' + u.days[d]; }).join(', ') + ')');
       if (u.cartons !== u.declared) u.issues.push('label says ' + u.declared + ', ' + u.cartons + ' cartons listed');
       u.kind = days.length > 1 ? 'exception' : (u.cartons < palletSize ? 'short' : (u.cartons > palletSize ? 'over' : 'full'));
       if (u.kind === 'over') u.issues.push('MORE THAN ' + palletSize + ' CARTONS');
       codes.forEach(function (c) {
-        var it = items[c] || (items[c] = { itemCode: c, itemName: names[c] || '', units: 0, cartons: 0, days: {}, exceptions: 0, shorts: 0, issues: [] });
+        var it = items[c] || (items[c] = { itemCode: c, itemName: names[c] || '', units: 0, cartons: 0, days: {}, exceptions: 0, shorts: 0,
+          exceptionUnits: [], shortUnits: [], unitsByDay: {}, issues: [] });
         it.units++; it.cartons += u.items[c];
-        days.forEach(function (d) { it.days[d] = (it.days[d] || 0) + u.days[d]; });
-        if (u.kind === 'exception') it.exceptions++;
-        if (u.kind === 'short') it.shorts++;
+        days.forEach(function (d) {
+          it.days[d] = (it.days[d] || 0) + u.days[d];
+          (it.unitsByDay[d] = it.unitsByDay[d] || []).push(u.unit);
+        });
+        if (u.kind === 'exception') { it.exceptions++; it.exceptionUnits.push(u); }
+        if (u.kind === 'short') { it.shorts++; it.shortUnits.push(u); }
       });
     });
     Object.keys(items).forEach(function (c) {
       var it = items[c];
-      if (it.exceptions > 1) it.issues.push(it.exceptions + ' two-date pallets - only one allowed per item');
-      if (it.shorts > 1) it.issues.push(it.shorts + ' short pallets - normally at most one per item');
+      // Name the pallets (outbound ULD / SSCC) so the floor can go straight to them.
+      if (it.exceptions > 1) it.issues.push(it.exceptions + ' two-date pallets - only one allowed per item: ' +
+        it.exceptionUnits.map(function (u) { return u.unit + ' (' + u.dayList.join(' + ') + ')'; }).join(', '));
+      if (it.shorts > 1) it.issues.push(it.shorts + ' short pallets - normally at most one per item: ' +
+        it.shortUnits.map(function (u) { return u.unit + ' (' + u.cartons + ' ctn)'; }).join(', '));
       if (plan && plan[c]) {
         var planned = plan[c], all = {};
         Object.keys(planned).concat(Object.keys(it.days)).forEach(function (d) { all[d] = true; });
         Object.keys(all).sort().forEach(function (d) {
           var bb = d, want = planned[bb] || 0, got = it.days[bb] || 0;
-          if (want !== got) it.issues.push('best before ' + bb + ': planned ' + want + ', shipped ' + got);
+          if (want !== got) it.issues.push('best before ' + bb + ': planned ' + want + ', shipped ' + got +
+            (it.unitsByDay[bb] ? ' - on pallet(s) ' + it.unitsByDay[bb].join(', ') : ''));
         });
       }
     });
