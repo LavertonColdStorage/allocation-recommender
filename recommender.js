@@ -719,6 +719,17 @@
       (r.mode === 'explicit' ? ' · specific requirement' : '') + '</div>' +
       '<div class="detail">' + r.totalAllocatedQuantity + ' / ' + r.requiredQuantity + ' ' + unit + ' covered</div>';
     if (r.mode === 'hellofresh') html += hfSummaryHtml(r);
+    if (JBS) {
+      // AVAILABLE SMC trays the line needs: they must be retrieved from the SMC
+      // (manual order), so make them impossible to miss.
+      var locOf = {};
+      (state.stockRows || []).forEach(function (s) { if (s.uld) locOf[s.uld] = s.location; });
+      var smcUlds = r.uldNumbers.filter(function (u) { return AR.isSmcLocation(locOf[u]); });
+      if (smcUlds.length) {
+        html += '<div class="flagWarning"><strong>⚠ Needs ' + smcUlds.length + ' carton(s) from the SMC (AVAILABLE)</strong>' +
+          ' - raise a manual SMC retrieval for these trays: ' + smcUlds.map(escapeHtml).join(', ') + '</div>';
+      }
+    }
     var uldList = r.uldNumbers.map(function (u) {
       return (r.uldComments && r.uldComments[u]) ? (u + ' (' + r.uldComments[u] + ')') : u;
     }).join(', ');

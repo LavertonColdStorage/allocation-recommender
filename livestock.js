@@ -132,6 +132,9 @@
           palletType: a.PalletType || undefined,
           zone: binOf[id] ? (binZone[binOf[id]] || undefined) : undefined,
           receivedAt: created[id],
+          // SMC trays: Thomax keeps a tray BLOCKED until its FreezeHours are done, then AVAILABLE.
+          wamasStatus: a.WamasStatus || undefined,
+          smcLocation: a.SMCLocation || undefined,
           newestCartonDate: parseDay(newest[id + '|' + item])
         });
       });

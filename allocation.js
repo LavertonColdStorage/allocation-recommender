@@ -650,27 +650,39 @@
   }
 
   /**
-   * JBS Pork site rules (Matt, 2026-10-30), on top of the standard rules:
-   *  - nothing in Warehouse Zone D4RBLAST - the blast freezer, stock still
-   *    freezing (DAMAGE / Damaged / Quarantine are already standard);
-   *  - nothing scanned in during the last 80 hours, UNLESS every carton on
-   *    the pallet is more than 2 weeks old (newest carton date) - older stock
-   *    arriving from elsewhere is already frozen.
-   * Rows need .zone, .receivedAt (when the pallet was scanned in) and
-   * .newestCartonDate - live stock supplies all three. A recent pallet with
-   * no carton date is excluded (can't prove it's old). A pallet with no scan
-   * time can't be judged and is let through; the page warns about that.
+   * JBS Pork site rules, on top of the standard rules.
+   *
+   * From 2026-11-28 (JBS Pork freezing moved from the D4RBLAST blast racks
+   * into the SMC, Matt):
+   *  - nothing in Warehouse Zone D4RBLAST - stock there is still blasting
+   *    until the zone empties (DAMAGE / Damaged / Quarantine are standard);
+   *  - SMC trays (location SMC, one carton each): Thomax holds every tray
+   *    BLOCKED until it has done its FreezeHours, then flips it to
+   *    AVAILABLE (ATR WamasStatus on the tray ULD). BLOCKED - or no status
+   *    at all - is kept out; AVAILABLE is allowed, and the page highlights
+   *    it because it has to be retrieved from the SMC.
+   *  - The old "nothing scanned in during the last 80 hours" rule is OFF by
+   *    default: SMC-built pallets get a brand-new ULD when palletised, so it
+   *    would wrongly hold back stock that has already done its freeze time.
+   *    Pass opts.recentHours to switch it back on (it still allows a recent
+   *    pallet when every carton is over opts.oldCartonDays old).
+   * Rows need .zone, .location and .wamasStatus (live stock supplies them),
+   * plus .receivedAt / .newestCartonDate only if recentHours is on.
    * Returns a function for request.exclude.
    */
   function jbsPorkExclusions(opts) {
     opts = opts || {};
     var now = opts.now || new Date();
-    var hours = opts.recentHours || 80, oldDays = opts.oldCartonDays || 14;
+    var hours = opts.recentHours || 0, oldDays = opts.oldCartonDays || 14;
     var zones = (opts.blockedZones || ['D4RBLAST']).map(function (z) { return z.toUpperCase(); });
     return function (r) {
       var reasons = [];
       if (r.zone && zones.indexOf(String(r.zone).toUpperCase()) !== -1) reasons.push('Blast zone (' + r.zone + ')');
-      if (r.receivedAt) {
+      if (isSmcLocation(r.location)) {
+        var ws = String(r.wamasStatus || '').toUpperCase();
+        if (ws !== 'AVAILABLE') reasons.push(ws ? 'SMC ' + ws + ' - still freezing' : 'SMC - no WAMAS status');
+      }
+      if (hours && r.receivedAt) {
         var ageH = (now - r.receivedAt) / 3600000;
         if (ageH < hours) {
           var cartonDays = r.newestCartonDate ? (now - r.newestCartonDate) / 86400000 : null;
@@ -1067,6 +1079,7 @@
     recommendAllocation: recommendAllocation,
     recommendHelloFresh: recommendHelloFresh,
     jbsPorkExclusions: jbsPorkExclusions,
+    isSmcLocation: isSmcLocation,
     buildCartonDateIndex: buildCartonDateIndex,
     helloFreshOrderLines: helloFreshOrderLines,
     orderLinesToCsv: orderLinesToCsv,

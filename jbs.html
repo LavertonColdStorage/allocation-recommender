@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JBS Pork Allocation - Laverton Cold Storage</title>
 <link rel="icon" href="Chilled-LavertonCS-1.png">
-<link rel="stylesheet" href="recommender.css?v=20261127">
+<link rel="stylesheet" href="recommender.css?v=20261128">
 </head>
 <body data-mode="jbs">
 
 <div class="brandBar">
   <img src="Chilled-LavertonCS-1.png" alt="Laverton Cold Storage">
   <h1>JBS Pork Allocation</h1>
-  <p>Standard oldest-first rules &middot; no blast zone &middot; nothing scanned in the last 80 hours</p>
+  <p>Standard oldest-first rules &middot; no blast zone (D4RBLAST) &middot; SMC stock only when AVAILABLE</p>
 </div>
 
 <header>
@@ -29,8 +29,8 @@
     <p class="hint">Reads current stock straight from .wms for the item codes you list - allocations, holds, locations and
       carton dates included, no exports needed. Then fills in the tenant, warehouse and one order line per code. Takes about
       20–60 seconds depending on how many codes. Leave the item codes blank to load all JBS Pork stock - slower (a minute
-      or two), so to speed it up, enter just the codes you want. JBS Pork orders need live stock: the blast-zone and 80-hour rules use each
-      pallet's zone and scan-in time, which the ULD export doesn't have.</p>
+      or two), so to speed it up, enter just the codes you want. JBS Pork orders need live stock: the blast-zone and SMC rules use each
+      pallet's zone and each SMC tray's WAMAS status, which the ULD export doesn't have.</p>
     <div class="grid">
       <div class="field"><label for="liveTenant">Tenant</label><select id="liveTenant"><option value="JBSPORK">JBSPORK</option></select></div>
       <div class="field"><label for="liveWarehouse">Warehouse</label><select id="liveWarehouse"><option value="LEAKES">LEAKES</option></select></div>
@@ -54,8 +54,9 @@
     <h2>Order</h2>
     <p class="hint">Standard rules - oldest production date first, whole ULDs, whole locations touched, mixed-SKU locations
       excluded, no DAMAGE / Damaged / Quarantine - plus the JBS Pork rules:
-      <strong>nothing in the blast zone (D4RBLAST)</strong>, and <strong>nothing scanned in during the last 80 hours</strong>
-      unless every carton on the pallet is more than 2 weeks old. Pallets kept out by these rules are listed under each line.</p>
+      <strong>nothing in the blast zone (D4RBLAST)</strong>, and <strong>SMC stock only once it is AVAILABLE</strong>
+      (Thomax keeps each SMC tray BLOCKED until its freeze time is done). AVAILABLE SMC cartons a line needs are highlighted -
+      they have to be retrieved from the SMC. Pallets kept out by these rules are listed under each line.</p>
     <div class="grid">
       <div class="field"><label for="tenantSelect">Tenant</label><select id="tenantSelect"><option value="">Select tenant…</option></select></div>
       <div class="field"><label for="warehouseSelect">Warehouse</label>
@@ -90,9 +91,9 @@
 
 </main>
 
-<script src="checks.js?v=20261127"></script>
-<script src="allocation.js?v=20261127"></script>
-<script src="livestock.js?v=20261127"></script>
-<script src="recommender.js?v=20261127"></script>
+<script src="checks.js?v=20261128"></script>
+<script src="allocation.js?v=20261128"></script>
+<script src="livestock.js?v=20261128"></script>
+<script src="recommender.js?v=20261128"></script>
 </body>
 </html>
