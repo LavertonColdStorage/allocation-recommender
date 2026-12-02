@@ -236,7 +236,7 @@
 
     if (TRAY.test(pallet.barcode)) {
       if (str(pallet.zone).toUpperCase() === 'WAMAS SMC' || str(pallet.binCode).toUpperCase() === 'SMC') return { hold: null };
-      if (str(pallet.wamasStatus).toUpperCase() === 'BLOCKED') return { hold: 'Tray outside the SMC, still BLOCKED - not finished freezing' };
+      if (str(pallet.wamasStatus).toUpperCase() === 'BLOCKED') return { hold: 'Freeze time not complete (tray still BLOCKED)' };
       var tl = logOf(pallet.id);
       if (!tl) return { need: need };
       var ind = 0, rel = 0;
@@ -244,7 +244,7 @@
         if (e.TransactionType === 'Induction') ind = Number(e.ULDLID);
         if (str(e.Message).indexOf('Blast Time Tracker') !== -1) rel = Number(e.ULDLID);
       });
-      return { hold: ind > rel ? 'Tray inducted since its last blast release - not yet frozen' : null };
+      return { hold: ind > rel ? 'Freeze time not complete (tray not yet released)' : null };
     }
 
     // Receipt day of a carton that has never been on a tray; '' if it has
@@ -281,7 +281,7 @@
     if (racked && str(pallet.zone).toUpperCase() === 'D4RBLAST') return { hold: null };
     var rf = roomFreeze();
     if (need) return { need: need };
-    if (rf) return { hold: 'Room freeze - received ' + rf.first + ', not through the SMC, held until ' + rf.until };
+    if (rf) return { hold: 'Freeze time not complete - received ' + rf.first + ', available from ' + rf.until };
     if (racked) return { hold: null };
 
     var log = logOf(pallet.id);
@@ -296,7 +296,7 @@
     var rec = day(receipts[0]);
     if (daysBetween(rec, today) > o.maxWaitDays) return { hold: null };   // a stray to chase, not waiting stock
     var fresh = pallet.cartons.filter(function (c) { return c.packDay && daysBetween(c.packDay, rec) <= o.freshDays; }).length;
-    return { hold: fresh ? 'Received ' + rec + ', not yet through the SMC - not frozen' : null };
+    return { hold: fresh ? 'Freeze time not complete - received ' + rec : null };
   }
 
   /**

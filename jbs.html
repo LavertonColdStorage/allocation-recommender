@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JBS Pork Allocation - Laverton Cold Storage</title>
 <link rel="icon" href="Chilled-LavertonCS-1.png">
-<link rel="stylesheet" href="recommender.css?v=20261203">
+<link rel="stylesheet" href="recommender.css?v=20261203b">
 </head>
 <body data-mode="jbs">
 
 <div class="brandBar">
   <img src="Chilled-LavertonCS-1.png" alt="Laverton Cold Storage">
   <h1>JBS Pork Allocation</h1>
-  <p>Standard oldest-first rules &middot; no blast zone (D4RBLAST) &middot; SMC stock only when AVAILABLE &middot; nothing still waiting for blast or room freezing</p>
+  <p>Oldest stock first &middot; only stock that has completed its full freeze time</p>
 </div>
 
 <header>
@@ -29,8 +29,8 @@
     <p class="hint">Reads current stock straight from .wms for the item codes you list - allocations, holds, locations and
       carton dates included, no exports needed. Then fills in the tenant, warehouse and one order line per code. Takes about
       20–60 seconds depending on how many codes. Leave the item codes blank to load all JBS Pork stock - slower (a minute
-      or two), so to speed it up, enter just the codes you want. JBS Pork orders need live stock: the blast-zone and SMC rules use each
-      pallet's zone and each SMC tray's WAMAS status, which the ULD export doesn't have.</p>
+      or two), so to speed it up, enter just the codes you want. JBS Pork orders need live stock: the freeze-time
+      checks use each pallet's location, status and history, which the ULD export doesn't have.</p>
     <div class="grid">
       <div class="field"><label for="liveTenant">Tenant</label><select id="liveTenant"><option value="JBSPORK">JBSPORK</option></select></div>
       <div class="field"><label for="liveWarehouse">Warehouse</label><select id="liveWarehouse"><option value="LEAKES">LEAKES</option></select></div>
@@ -53,12 +53,10 @@
   <div class="panel">
     <h2>Order</h2>
     <p class="hint">Standard rules - oldest production date first, whole ULDs, whole locations touched, mixed-SKU locations
-      excluded, no DAMAGE / Damaged / Quarantine - plus the JBS Pork rules:
-      <strong>nothing in the blast zone (D4RBLAST)</strong>, and <strong>SMC stock only once it is AVAILABLE</strong>
-      (Thomax keeps each SMC tray BLOCKED until its freeze time is done). Also kept out: <strong>stock received but not yet through the SMC</strong>, and
-      <strong>stock frozen in the racking by hand (room freeze)</strong> until 7 days after it was received - the same rules as the
-      nightly JBS stock on hand report. AVAILABLE SMC cartons a line needs are highlighted -
-      they have to be retrieved from the SMC. Pallets kept out by these rules are listed under each line.</p>
+      excluded, no DAMAGE / Damaged / Quarantine - plus the JBS Pork rule:
+      <strong>only stock that has completed its full freeze time is offered</strong>, the same as the Available / Blast
+      status on the nightly stock on hand report. Stock still in its freeze time is kept out and listed under each line.
+      Cartons a line needs from the SMC are highlighted - they have to be retrieved from the SMC.</p>
     <div class="grid">
       <div class="field"><label for="tenantSelect">Tenant</label><select id="tenantSelect"><option value="">Select tenant…</option></select></div>
       <div class="field"><label for="warehouseSelect">Warehouse</label>
@@ -93,9 +91,9 @@
 
 </main>
 
-<script src="checks.js?v=20261203"></script>
-<script src="allocation.js?v=20261203"></script>
-<script src="livestock.js?v=20261203"></script>
-<script src="recommender.js?v=20261203"></script>
+<script src="checks.js?v=20261203b"></script>
+<script src="allocation.js?v=20261203b"></script>
+<script src="livestock.js?v=20261203b"></script>
+<script src="recommender.js?v=20261203b"></script>
 </body>
 </html>
