@@ -210,6 +210,7 @@
       tenantCode: $('liveTenant').value,
       warehouseCode: $('liveWarehouse').value,
       itemCodes: codes,
+      blastTrace: JBS,
       onProgress: function (t) { $('liveStatus').textContent = t; }
     }).then(function (out) {
       state.stockRows = out.stockRows;

@@ -185,6 +185,144 @@
 
   function q(s) { return "'" + String(s).replace(/'/g, "''") + "'"; }
 
+  // -------------------------------------------------------------------------
+  // Blast holds (JBS Pork, 2026-12-03). The same rules the nightly stock on
+  // hand report uses (Dev/jbs-soh-blast-status/waiting_for_blast.py - keep the
+  // two in step). Since 30 Nov 2026 fresh JBS Pork is frozen in the SMC, so a
+  // pallet is NOT ready to ship when:
+  //  - it was received, holds a carton packed within freshDays of the receipt,
+  //    has never been put away, and was received within maxWaitDays (waiting
+  //    for the robot);
+  //  - or it holds a carton that was received on/after smcStart, packed within
+  //    freshDays of that receipt, has never been on a tray (traced back through
+  //    Transfer In lines to its Receipt) and was received under roomFreezeDays
+  //    ago - stock frozen in the racking by hand ("room freeze"). `holds` keeps
+  //    stock from the SMC fault of 30 Nov - 1 Dec 2026 held until 8 Dec 2026;
+  //  - or it is a tray outside the SMC that is BLOCKED, or was inducted after
+  //    its last "Blast Time Tracker" release.
+  // Trays inside the SMC are judged by WamasStatus in allocation.js, and zone
+  // D4RBLAST by its own rule there.
+  var TRAY = /^T\d{5}$/;
+  var BLAST_DEFAULTS = {
+    smcStart: '2026-11-30', freshDays: 5, maxWaitDays: 7, roomFreezeDays: 7,
+    holds: [{ from: '2026-11-30', to: '2026-12-01', until: '2026-12-08' }]
+  };
+  function addDays(key, n) {
+    return new Date(parseDay(key).getTime() + n * 86400000).toISOString().slice(0, 10);
+  }
+  function daysBetween(a, b) { return Math.round((parseDay(b) - parseDay(a)) / 86400000); }
+  function melbourneDay(now) {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Melbourne', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now || new Date());
+  }
+
+  /**
+   * Pure. pallet = { id, barcode, binCode, zone, createdDay, wamasStatus,
+   * cartons: [{ serial, packDay }] }; logs = { ULDID: ULDL rows } fetched so
+   * far. Returns { need: ULDID } when another pallet's log is wanted first,
+   * else { hold: 'reason' } or { hold: null }.
+   */
+  function blastHold(pallet, logs, opts) {
+    var o = {}, k;
+    for (k in BLAST_DEFAULTS) o[k] = BLAST_DEFAULTS[k];
+    for (k in (opts || {})) if (opts[k] !== undefined) o[k] = opts[k];
+    var today = o.today || melbourneDay(o.now);
+    var recentFrom = addDays(today, -(o.roomFreezeDays + 7));
+    if (recentFrom < o.smcStart) recentFrom = o.smcStart;
+    var need = null;
+    function logOf(id) {
+      if (!logs[id]) { need = need || id; return null; }
+      return logs[id].slice().sort(function (a, b) { return Number(a.ULDLID) - Number(b.ULDLID); });
+    }
+
+    if (TRAY.test(pallet.barcode)) {
+      if (str(pallet.zone).toUpperCase() === 'WAMAS SMC' || str(pallet.binCode).toUpperCase() === 'SMC') return { hold: null };
+      if (str(pallet.wamasStatus).toUpperCase() === 'BLOCKED') return { hold: 'Tray outside the SMC, still BLOCKED - not finished freezing' };
+      var tl = logOf(pallet.id);
+      if (!tl) return { need: need };
+      var ind = 0, rel = 0;
+      tl.forEach(function (e) {
+        if (e.TransactionType === 'Induction') ind = Number(e.ULDLID);
+        if (str(e.Message).indexOf('Blast Time Tracker') !== -1) rel = Number(e.ULDLID);
+      });
+      return { hold: ind > rel ? 'Tray inducted since its last blast release - not yet frozen' : null };
+    }
+
+    // Receipt day of a carton that has never been on a tray; '' if it has
+    // (or cannot be traced); null if a log is still needed.
+    function received(id, serial, depth) {
+      var log = logOf(id);
+      if (!log) return null;
+      var e = null;
+      log.forEach(function (x) {
+        if ((x.TransactionType === 'Receipt' || x.TransactionType === 'Transfer In') && str(x.LoggedSerialNumber) === serial) e = x;
+      });
+      if (!e) return '';
+      if (e.TransactionType === 'Receipt') return day(e.Timestamp);
+      if (depth >= 5 || TRAY.test(str(e.ReferenceNumber)) || !str(e.ReferenceKey)) return '';
+      return received(str(e.ReferenceKey), serial, depth + 1);
+    }
+    // { n, first, until } for cartons still room freezing, or null.
+    function roomFreeze() {
+      var n = 0, first = '', until = '';
+      pallet.cartons.forEach(function (c) {
+        // packed too long before the SMC started to be fresh on any receipt since
+        if (!c.packDay || !c.serial || daysBetween(c.packDay, o.smcStart) > o.freshDays) return;
+        var rec = received(pallet.id, c.serial, 0);
+        if (!rec || rec < o.smcStart || daysBetween(c.packDay, rec) > o.freshDays) return;
+        var rel = addDays(rec, o.roomFreezeDays);
+        o.holds.forEach(function (h) { if (rec >= h.from && rec <= h.to && h.until > rel) rel = h.until; });
+        if (today < rel) { n++; if (!first || rec < first) first = rec; if (rel > until) until = rel; }
+      });
+      return n ? { n: n, first: first, until: until } : null;
+    }
+
+    if (!pallet.createdDay || pallet.createdDay < recentFrom) return { hold: null };
+    var code = str(pallet.binCode), racked = !!code && !/^ROBOT/i.test(code);
+    if (racked && str(pallet.zone).toUpperCase() === 'D4RBLAST') return { hold: null };
+    var rf = roomFreeze();
+    if (need) return { need: need };
+    if (rf) return { hold: 'Room freeze - received ' + rf.first + ', not through the SMC, held until ' + rf.until };
+    if (racked) return { hold: null };
+
+    var log = logOf(pallet.id);
+    if (!log) return { need: need };
+    var receipts = log.filter(function (e) { return e.TransactionType === 'Receipt'; })
+      .map(function (e) { return str(e.Timestamp); }).sort();
+    if (!receipts.length) return { hold: null };          // built by transfer (robot or a pick)
+    var putAway = log.some(function (e) {
+      return e.TransactionType === 'ULD Moved' && str(e.CurrentBinLocation) && !/^ROBOT/i.test(str(e.CurrentBinLocation));
+    });
+    if (putAway) return { hold: null };
+    var rec = day(receipts[0]);
+    if (daysBetween(rec, today) > o.maxWaitDays) return { hold: null };   // a stray to chase, not waiting stock
+    var fresh = pallet.cartons.filter(function (c) { return c.packDay && daysBetween(c.packDay, rec) <= o.freshDays; }).length;
+    return { hold: fresh ? 'Received ' + rec + ', not yet through the SMC - not frozen' : null };
+  }
+
+  /**
+   * Fetch the logs blastHold asks for and return { barcode: reason } for the
+   * pallets that must not be allocated. query = the same function loadLiveStock
+   * uses. A failed log read rejects: better no recommendation than a wrong one.
+   */
+  function traceBlastHolds(pallets, query, opts) {
+    var logs = {}, pending = {}, holds = {};
+    function fetchLog(id) {
+      if (!pending[id]) pending[id] = query('ULDL', 'ULDID eq ' + q(id)).then(function (rows) { logs[id] = rows || []; });
+      return pending[id];
+    }
+    function settle(p, guard) {
+      var v = blastHold(p, logs, opts);
+      if (v.need) {
+        if (guard > 60) throw new Error('Blast check for ' + p.barcode + ' needed too many pallet logs');
+        return fetchLog(v.need).then(function () { return settle(p, guard + 1); });
+      }
+      if (v.hold) holds[p.barcode] = v.hold;
+      return Promise.resolve();
+    }
+    return pool(pallets.map(function (p) { return function () { return settle(p, 0); }; }), (opts && opts.concurrency) || 4)
+      .then(function () { return holds; });
+  }
+
   /**
    * Fetch everything and build. opts:
    *   query(table, where, join) -> Promise<rows[]>   (pages through results itself)
@@ -263,6 +401,32 @@
       });
     }).then(function () {
       var out = buildLiveStock(raw, opts);
+      if (!opts.blastTrace) return out;
+      // JBS Pork: mark pallets that have not finished (or started) their freeze.
+      var have = {}, byId = {}, binOf = {}, bin = {}, wamas = {};
+      out.stockRows.forEach(function (r) { if (!r.placeholder) have[r.uld] = true; });
+      raw.links.forEach(function (l) { binOf[str(l.ULDID)] = str(l.BinID); });
+      raw.bins.forEach(function (b) { bin[str(b.BinID)] = b; });
+      raw.attrs.forEach(function (a) { if (str(a.AttributeName) === 'WamasStatus') wamas[str(a.ReferenceID)] = str(a.AttributeValue); });
+      raw.ulds.forEach(function (u) {
+        if (!have[str(u.Barcode)]) return;
+        var b = bin[binOf[str(u.ULDID)]] || {};
+        byId[str(u.ULDID)] = { id: str(u.ULDID), barcode: str(u.Barcode), binCode: str(b.BinCode), zone: str(b.WarehouseZone),
+          createdDay: day(u.CreateDate), wamasStatus: wamas[str(u.ULDID)], cartons: [] };
+      });
+      raw.cartons.forEach(function (c) {
+        var p = byId[str(c.ULDID)];
+        if (p && Number(c.UnitQuantity) > 0) p.cartons.push({ serial: str(c.SerialNumber), packDay: day(c.PackagingDate) });
+      });
+      var pallets = Object.keys(byId).map(function (id) { return byId[id]; });
+      say('Checking blast status of ' + pallets.length + ' pallets…');
+      return traceBlastHolds(pallets, query, { now: opts.now, concurrency: conc }).then(function (holds) {
+        out.stockRows.forEach(function (r) { if (holds[r.uld]) r.blastHold = holds[r.uld]; });
+        out.stats.blastChecked = true;
+        out.stats.blastHeldPallets = Object.keys(holds).length;
+        return out;
+      });
+    }).then(function (out) {
       out.stats.seconds = Math.round((Date.now() - started) / 1000);
       out.stats.loadedAt = new Date();
       out.stats.tenantName = str(raw.tenant.TenantName || raw.tenant.TenantCode).toUpperCase();
@@ -272,7 +436,7 @@
     });
   }
 
-  var API = { buildLiveStock: buildLiveStock, loadLiveStock: loadLiveStock, ranges: ranges };
+  var API = { buildLiveStock: buildLiveStock, loadLiveStock: loadLiveStock, ranges: ranges, blastHold: blastHold, traceBlastHolds: traceBlastHolds };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else global.LiveStock = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

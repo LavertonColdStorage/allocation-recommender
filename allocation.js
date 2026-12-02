@@ -666,6 +666,10 @@
    *    would wrongly hold back stock that has already done its freeze time.
    *    Pass opts.recentHours to switch it back on (it still allows a recent
    *    pallet when every carton is over opts.oldCartonDays old).
+   *  - From 2026-12-03: a row carrying .blastHold is kept out. Live stock sets
+   *    it (livestock.js blastHold, same rules as the nightly JBS stock on hand
+   *    report): received and not yet through the SMC, room-frozen stock still
+   *    inside its hold, or a tray outside the SMC that is not released.
    * Rows need .zone, .location and .wamasStatus (live stock supplies them),
    * plus .receivedAt / .newestCartonDate only if recentHours is on.
    * Returns a function for request.exclude.
@@ -682,6 +686,7 @@
         var ws = String(r.wamasStatus || '').toUpperCase();
         if (ws !== 'AVAILABLE') reasons.push(ws ? 'SMC ' + ws + ' - still freezing' : 'SMC - no WAMAS status');
       }
+      if (r.blastHold) reasons.push(String(r.blastHold));
       if (hours && r.receivedAt) {
         var ageH = (now - r.receivedAt) / 3600000;
         if (ageH < hours) {
