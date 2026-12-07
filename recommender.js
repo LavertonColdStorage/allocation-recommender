@@ -31,7 +31,7 @@
   var nextLineId = 1;
 
   // Daily export counter on the LCS Hub (hub.lavertoncs.com.au, Usage panel).
-  // Anonymous "+1, standard or HelloFresh" - no order data leaves the page.
+  // Anonymous "+1 for this page". The export itself goes with it (logExport below).
   // Fire-and-forget: no-cors + text/plain means no preflight, and a failure
   // (offline, hub down) never gets in the way of the download.
   var HUB_COUNT_URL = window.LCS_HUB_COUNT_URL || 'https://hub.lavertoncs.com.au/api/count';
@@ -41,6 +41,30 @@
         method: 'POST', mode: 'no-cors', keepalive: true, credentials: 'omit',
         headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify({ tool: HF ? 'allocation-hf' : JBS ? 'allocation-jbs' : 'allocation' })
+      }).catch(function () {});
+    } catch (e) { /* never block the export */ }
+  }
+
+  // Allocation log on the LCS Hub: what this page told staff to allocate, so a
+  // later problem can be traced to the allocator or to changes made after the
+  // export (hub page "Allocation check"). Same public path as the counter.
+  // No keepalive: a big order can be over the browser's 64 KB keepalive cap,
+  // and the page stays open after a download anyway.
+  function logExport(ulds, comments) {
+    try {
+      var log = {
+        order: ($('orderNumber') && $('orderNumber').value.trim()) || '',
+        tenant: $('tenantSelect').value, warehouse: $('warehouseSelect').value,
+        source: state.liveLoadedAt ? 'live ' + state.liveLoadedAt.toISOString() : 'file',
+        lines: lines.filter(function (l) { return l.result; }).map(function (l) {
+          return { item: l.itemCode, metric: l.metric, qty: l.qty, short: l.result.shortfall || 0, ulds: l.result.uldNumbers.slice() };
+        }),
+        comments: comments
+      };
+      fetch(HUB_COUNT_URL, {
+        method: 'POST', mode: 'no-cors', credentials: 'omit',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ tool: HF ? 'allocation-hf' : JBS ? 'allocation-jbs' : 'allocation', log: log })
       }).catch(function () {});
     } catch (e) { /* never block the export */ }
   }
@@ -71,6 +95,7 @@
     readFileAsText(stockFile).then(function (text) {
       var parsed = SC.parseStockText(text);
       state.stockRows = parsed.rows;
+      state.liveLoadedAt = null;
 
       var missing = Object.keys(SC.STOCK_ALIASES).filter(function (f) { return parsed.mapping[f] === undefined; });
       $('fileDiagWrap').hidden = false;
@@ -215,6 +240,7 @@
     }).then(function (out) {
       state.stockRows = out.stockRows;
       state.cartonDates = out.cartonDates;
+      state.liveLoadedAt = out.stats.loadedAt;
       var when = out.stats.loadedAt.toLocaleTimeString();
       setBanner('live', 'Live from .wms at ' + when + ' - ' + out.stats.pallets + ' pallets, ' + out.stats.cartons +
         ' cartons of ' + (codes.length ? codes.length + ' code(s)' : 'all ' + out.stats.items + ' item codes') +
@@ -828,7 +854,7 @@
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(a.href);
-    countExport();
+    logExport(allUlds, allComments);
   });
 
   // -------------------------------------------------------------------------
