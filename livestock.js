@@ -202,6 +202,14 @@
   //    its last "Blast Time Tracker" release.
   // Trays inside the SMC are judged by WamasStatus in allocation.js, and zone
   // D4RBLAST by its own rule there.
+  // Cover-all, fail safe (Matt, 2026-12-07): stock that has not gone through
+  // the SMC and was not packed more than freshDays before receipt is held for
+  // roomFreezeDays from receipt wherever it sits. So a pallet is traced when it
+  // is new OR holds a recently packed carton (an old pallet topped up with
+  // fresh stock); a carton with no pack date counts as fresh; and a recently
+  // packed carton whose receipt cannot be traced is held until pack date +
+  // freshDays + roomFreezeDays. If it later goes into the SMC, the tray rules
+  // take over.
   var TRAY = /^T\d{5}$/;
   var BLAST_DEFAULTS = {
     smcStart: '2026-11-30', freshDays: 5, maxWaitDays: 7, roomFreezeDays: 7,
@@ -228,6 +236,9 @@
     var today = o.today || melbourneDay(o.now);
     var recentFrom = addDays(today, -(o.roomFreezeDays + 7));
     if (recentFrom < o.smcStart) recentFrom = o.smcStart;
+    // a carton still inside its hold was packed on or after this (or has no pack date)
+    var packedSince = addDays(today, -(o.roomFreezeDays + o.freshDays));
+    var recentPallet = !!pallet.createdDay && pallet.createdDay >= recentFrom;
     var need = null;
     function logOf(id) {
       if (!logs[id]) { need = need || id; return null; }
@@ -247,8 +258,8 @@
       return { hold: ind > rel ? 'Freeze time not complete (tray not yet released)' : null };
     }
 
-    // Receipt day of a carton that has never been on a tray; '' if it has
-    // (or cannot be traced); null if a log is still needed.
+    // Receipt day of a carton that has never been on a tray; 'tray' if it has
+    // been on one; '' if its receipt cannot be traced; null if a log is still needed.
     function received(id, serial, depth) {
       var log = logOf(id);
       if (!log) return null;
@@ -258,17 +269,28 @@
       });
       if (!e) return '';
       if (e.TransactionType === 'Receipt') return day(e.Timestamp);
-      if (depth >= 5 || TRAY.test(str(e.ReferenceNumber)) || !str(e.ReferenceKey)) return '';
+      if (TRAY.test(str(e.ReferenceNumber))) return 'tray';
+      if (depth >= 5 || !str(e.ReferenceKey)) return '';
       return received(str(e.ReferenceKey), serial, depth + 1);
     }
     // { n, first, until } for cartons still room freezing, or null.
     function roomFreeze() {
       var n = 0, first = '', until = '';
       pallet.cartons.forEach(function (c) {
-        // packed too long before the SMC started to be fresh on any receipt since
-        if (!c.packDay || !c.serial || daysBetween(c.packDay, o.smcStart) > o.freshDays) return;
-        var rec = received(pallet.id, c.serial, 0);
-        if (!rec || rec < o.smcStart || daysBetween(c.packDay, rec) > o.freshDays) return;
+        // old carton on an old pallet: nothing to trace
+        if (c.packDay && c.packDay < packedSince && !recentPallet) return;
+        var rec = received(pallet.id, str(c.serial), 0);
+        if (rec === null || rec === 'tray') return;      // log still needed / has been through the SMC
+        if (rec === '') {
+          // Cannot find its receipt: if in doubt it is held. With no pack date
+          // either, count from the day the pallet was made.
+          if (c.packDay && c.packDay < packedSince) return;
+          var end = c.packDay ? addDays(c.packDay, o.freshDays + o.roomFreezeDays)
+            : (pallet.createdDay ? addDays(pallet.createdDay, o.roomFreezeDays) : '');
+          if (end && today < end) { n++; if (end > until) until = end; }
+          return;
+        }
+        if (rec < o.smcStart || (c.packDay && daysBetween(c.packDay, rec) > o.freshDays)) return;
         var rel = addDays(rec, o.roomFreezeDays);
         o.holds.forEach(function (h) { if (rec >= h.from && rec <= h.to && h.until > rel) rel = h.until; });
         if (today < rel) { n++; if (!first || rec < first) first = rec; if (rel > until) until = rel; }
@@ -276,12 +298,13 @@
       return n ? { n: n, first: first, until: until } : null;
     }
 
-    if (!pallet.createdDay || pallet.createdDay < recentFrom) return { hold: null };
+    var candidate = recentPallet || pallet.cartons.some(function (c) { return c.packDay && c.packDay >= packedSince; });
+    if (!candidate) return { hold: null };
     var code = str(pallet.binCode), racked = !!code && !/^ROBOT/i.test(code);
     if (racked && str(pallet.zone).toUpperCase() === 'D4RBLAST') return { hold: null };
     var rf = roomFreeze();
     if (need) return { need: need };
-    if (rf) return { hold: 'Freeze time not complete - received ' + rf.first + ', available from ' + rf.until };
+    if (rf) return { hold: 'Freeze time not complete - ' + (rf.first ? 'received ' + rf.first + ', ' : '') + 'available from ' + rf.until };
     if (racked) return { hold: null };
 
     var log = logOf(pallet.id);
