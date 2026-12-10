@@ -212,7 +212,7 @@
   // take over.
   var TRAY = /^T\d{5}$/;
   var BLAST_DEFAULTS = {
-    smcStart: '2026-11-30', freshDays: 5, maxWaitDays: 7, roomFreezeDays: 7,
+    smcStart: '2026-11-30', freshDays: 5, maxWaitDays: 7, roomFreezeDays: 5,
     holds: [{ from: '2026-11-30', to: '2026-12-01', until: '2026-12-08' }]
   };
   function addDays(key, n) {
